@@ -1,81 +1,54 @@
 # Aircraft Turn Performance Dashboard
 
-Build the backend that powers an aircraft-turn performance dashboard.
+A Spring Boot backend for the supplied React dashboard. It rebuilds aircraft turns from a raw, messy event feed, measures each turn against its airport's SLA, and serves the three endpoints the dashboard calls.
 
-An aircraft **turn** begins when an arriving aircraft reaches its stand and ends when it leaves the stand for its next flight. Operations leaders need to compare performance across airports, understand whether turns meet each airport's service-level agreement (SLA), and investigate which activities contribute to missed targets.
+The exercise brief is in [ASSIGNMENT.md](ASSIGNMENT.md). The detailed design notes for the backend are in [backend/README.md](backend/README.md).
 
-The React frontend is supplied and runs immediately using illustrative demo API responses. Your task is to build the backend. You do not need to redesign or extend the frontend.
+## Quickstart
 
-> **Start with [ASSIGNMENT.md](ASSIGNMENT.md).** It is the full exercise brief: the domain, the event lifecycle, the endpoints you need to implement and what we expect from your submission. This README covers running the supplied application and pointing it at your backend.
+**You need:** JDK 21 or later, and Node.js 22 or later. On macOS: `brew install openjdk@21 node`. On Windows or Linux, use the installers from [Adoptium](https://adoptium.net/) and [Node.js](https://nodejs.org/), or your package manager. Maven doesn't need to be installed: the backend includes the Maven wrapper, which downloads the right version the first time it runs.
 
-## Your task
-
-Build a backend that:
-
-1. Reads the supplied event data in [`data/turn-events.json`](data/turn-events.json).
-2. Reads the airport targets in [`data/airport-slas.md`](data/airport-slas.md).
-3. Reconstructs aircraft turns and calculates their performance.
-4. Implements the three endpoints in [`docs/api-contract.md`](docs/api-contract.md).
-5. Can be used by the supplied React application with demo mode disabled.
-6. Includes automated backend tests.
-
-You may use any mainstream backend language and framework. An empty [`backend/`](backend/) directory is provided as a suggested location, but you may organise your implementation differently.
-
-## Run the supplied frontend
-
-The frontend requires Node.js 22 or later.
+**1. Start the backend** on <http://localhost:8080>:
 
 ```bash
-npm install
-npm run dev
+cd backend
+./mvnw spring-boot:run
 ```
 
-Open the URL printed by Vite. The application starts in **demo mode**, where Mock Service Worker returns illustrative API responses. This lets you explore the expected interface before your backend exists.
+On Windows, run `mvnw spring-boot:run` instead.
 
-The demo responses demonstrate the contract and interface only. They were not calculated from the supplied event file and do not contain the backend implementation.
-
-## Connect the frontend to your backend
-
-Copy the example environment file:
+**2. Point the dashboard at the backend.** From the repository root, copy the example settings:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Set your backend's base URL:
+On Windows, use `copy .env.example .env.local` instead. Then set these two lines in `.env.local`:
 
 ```dotenv
 VITE_USE_MOCK_API=false
 VITE_API_BASE_URL=http://localhost:8080
 ```
 
-Restart `npm run dev`. The frontend will now call your implementation.
+**3. Start the dashboard** in a second terminal, from the repository root:
 
-If the frontend and backend run on different origins, your backend must permit requests from the frontend's local origin. Alternatively, you may serve both through the same origin and leave `VITE_API_BASE_URL` empty.
-
-## Source data
-
-The input represents records exported from a legacy operational system, representative of a remote event stream and supplied here as a JSON array for simplicity:
-
-- `flightNumber` identifies a turn within a local calendar date, but flight numbers are reused on other dates.
-- `eventDateTime` is an airport-local ISO 8601 date and time with no timezone or UTC offset.
-- You are not permitted to modify the source file; work with it as is.
-
-See [`docs/event-contract.md`](docs/event-contract.md) for the lifecycle and field definitions.
-
-## Required endpoints
-
-```text
-GET /api/airports/slas
-GET /api/airports/performance?from=YYYY-MM-DD&to=YYYY-MM-DD
-GET /api/airports/{airportCode}/performance?from=YYYY-MM-DD&to=YYYY-MM-DD
+```bash
+npm install
+npm run dev
 ```
 
-The `from` and `to` query parameters form an inclusive local-date range. Response shapes and examples are in [`docs/api-contract.md`](docs/api-contract.md).
+Open <http://localhost:5173>. It opens on 3–9 August 2026, the week the supplied data covers.
 
-## Frontend quality checks
+**Explore the API:** Swagger UI is at <http://localhost:8080/swagger-ui.html>. The OpenAPI 3.1 definition is generated from the code and served at <http://localhost:8080/v3/api-docs>.
 
-You should not need to change the supplied frontend. Its existing checks are:
+**Check it's running:** <http://localhost:8080/actuator/health> reports `"status": "UP"` once the data has loaded.
+
+**Run the tests:**
+
+```bash
+cd backend
+./mvnw test
+```
 
 ```bash
 npm test
@@ -83,14 +56,112 @@ npm run lint
 npm run build
 ```
 
-## Completion checklist
+The backend has 42 tests. The supplied frontend tests assume demo mode, so run them without `.env.local`, or with `VITE_USE_MOCK_API=true`.
 
-Before you finish, confirm that:
+## Architecture
 
-- The frontend can retrieve all five SLA definitions from your backend.
-- Network performance is calculated for an inclusive date range.
-- Airport detail contains all turns in the requested range and their operation durations.
-- Your backend tests cover the behaviour you consider important.
-- The frontend runs with `VITE_USE_MOCK_API=false` against your backend.
+### How the backend works
 
-Be prepared to demonstrate the dashboard using your backend and explain the key decisions in your implementation.
+The backend works in two stages. It reads both data files once at startup, rebuilds the turns, and keeps them in memory. Each request then selects the turns it needs from memory and calculates its figures, so requests never touch the files.
+
+```mermaid
+flowchart TB
+    subgraph Startup["① Once, at startup"]
+        direction LR
+        Files[("Event feed<br/>and SLA table")] --> Clean["Validate events,<br/>drop duplicates"]
+        Clean --> Rebuild["Rebuild turns:<br/>arrival → departure"]
+        Rebuild --> Memory[("Complete turns<br/>and SLAs, in memory")]
+    end
+
+    subgraph Request["② On every request from the dashboard"]
+        direction LR
+        Call["GET /api/airports/…"] --> Check{"Known airport,<br/>valid dates?"}
+        Check -- yes --> Select["Select turns by<br/>airport and arrival date"]
+        Select --> Compare["Compare each turn<br/>with its SLA"]
+        Compare --> Figures["JSON: averages, compliance,<br/>daily breakdown"]
+        Check -- no --> Problem["JSON: 400 or 404<br/>problem detail"]
+    end
+
+    Startup -- "every request reads the turns and SLAs in memory" --> Request
+```
+
+### Components
+
+The same flow, by class, and how it connects to the dashboard:
+
+```mermaid
+flowchart TB
+    subgraph Browser
+        UI["React dashboard<br/>Vite, port 5173"]
+    end
+
+    subgraph Backend["Spring Boot backend, port 8080"]
+        direction TB
+        Controller["AirportController<br/>REST, problem-detail errors"]
+        Service["PerformanceService<br/>stats, daily breakdown, turn detail"]
+        Turns["TurnRepository<br/>turns in memory"]
+        Slas["SlaRepository<br/>SLAs in memory"]
+        Assembler["TurnAssembler<br/>events → turns"]
+        EventSource["JsonFileTurnEventSource<br/>implements TurnEventSource"]
+        SlaSource["MarkdownSlaSource<br/>implements SlaSource"]
+
+        Controller --> Service
+        Service --> Turns
+        Service --> Slas
+        Turns -- at startup --> Assembler
+        Assembler --> EventSource
+        Slas -- at startup --> SlaSource
+    end
+
+    Events[("data/turn-events.json")]
+    SlaFile[("data/airport-slas.md")]
+
+    UI -- "GET /api/airports/…" --> Controller
+    EventSource --> Events
+    SlaSource --> SlaFile
+```
+
+### Turn assembly
+
+The event file stands in for a remote stream, so assembly assumes nothing about order or uniqueness:
+
+```mermaid
+flowchart TD
+    Raw["1,415 raw events"] --> Parse{"Valid against<br/>the event contract?"}
+    Parse -- no --> Rejected["Rejected and logged<br/>(INVALID_EVENT)"]
+    Parse -- yes --> Dedupe{"eventId<br/>seen before?"}
+    Dedupe -- yes --> Dropped["Dropped and counted<br/>(15 duplicates)"]
+    Dedupe -- no --> Group["Group by airport + flight number"]
+    Group --> Replay["Replay each group in time order:<br/>arrival opens a turn, departure closes it"]
+    Replay --> Complete{"Has both arrival<br/>and departure?"}
+    Complete -- no --> Excluded["Excluded and logged<br/>(INCOMPLETE_TURN)"]
+    Complete -- yes --> Turn["140 complete turns,<br/>with each operation's duration"]
+```
+
+## Design notes
+
+These are the choices that most affect the numbers. [backend/README.md](backend/README.md) explains each one, plus the package structure, the design principles and the tests.
+
+- **Java 21 and Spring Boot.** Spring is one of the stacks the team already uses. Records keep the domain and response types short, and Spring's problem-detail support gives standard error responses with little code.
+- **Treat the feed as an untrusted stream.** Events are de-duplicated by `eventId`, grouped by airport and flight number, and replayed in time order. A turn is identified by the arrival that opened it, not by the date of each event. That handles flight numbers being reused on other days, and keeps a turn that crosses midnight whole.
+- **Reject bad data one event at a time.** A malformed event is dropped, counted and logged; it doesn't fail the whole load. A missing or unreadable data file does stop startup, because serving partial figures would be worse.
+- **Count only complete turns.** Total turn time needs both an arrival and a departure. An operation missing its STARTED or COMPLETED event is left out of that turn's breakdown, but the turn is kept.
+- **Calculate exactly; round only the output.** Durations are compared in seconds, so a 40 min 30 s turn misses a 40-minute SLA. Minutes and percentages are rounded half up to one decimal place only in the response.
+- **Keep times airport-local.** No timezone conversion is done, because the contract says local time is authoritative. A turn belongs to the local date of its arrival.
+- **Keep it in memory.** The data is small and static, so there's no database. Each repository depends on a source interface, so a stream or a database could replace either file without changing the calculations.
+- **Prove the figures independently.** The end-to-end tests check the figures against values calculated separately from the raw file, for example LTN at 35.1 minutes average and 46.4% compliance.
+
+## What I'd improve with more time
+
+- **Ingest a real stream.** Replace the startup load with incremental assembly from a message stream, such as Kafka. Store open turns and seen event IDs, so de-duplication and late events survive a restart.
+- **Make data quality visible to users.** The ingest report (duplicates, rejected events, incomplete turns) is only logged today. An endpoint or metrics would let operations see how much data was excluded and why.
+- **Check responses against the OpenAPI definition.** Validate every API test response against the generated definition, so its documented patterns, enums and required fields are proven by tests, not just declared.
+- **Add continuous integration.** Run the backend and frontend checks on Linux, macOS and Windows for every push.
+- **Start everything with one command.** Add a Docker Compose file, or serve the built dashboard from the backend, so it runs from a single command on a single origin.
+- **Pre-aggregate if the data grows.** Each request scans the in-memory turns. That's fine for 140 turns. For millions, daily totals per airport would be stored as events arrive.
+- **Add a production profile.** Turn off Swagger UI and springdoc's generated `/v3/api-docs`, and restrict CORS to the deployed dashboard's origin.
+
+## How I used AI
+
+I used Claude Code as a pair-programming assistant. Claude's API design was too complicated and it was designing the API in a way that I am not familiar with, so I steered it to a simple Controller → Service → Repository flow. This is the flow that most APIs use, which is a production-ready style. This also keeps each layer easy to test on its own. I used Claude to check the calculations. It helped me calculate the expected figures from the event file, such as turn counts, averages and SLA compliance per airport. I also checked the endpoint responses myself using Postman. Some of its naming conventions and code structure didn't make sense to me. I renamed and reorganised them so the project and code are cleaner. I also added error handling with Claude. It helped me with cross-checking too. I had to change and validate the designs myself so it is not over-engineered and the structure makes sense. I had to review every change and check results.
+
