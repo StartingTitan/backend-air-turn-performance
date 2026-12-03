@@ -20,14 +20,6 @@ To run it with the dashboard, follow the [Quickstart](../README.md#quickstart) i
 
 The OpenAPI definition is generated from the code by springdoc, so the code is the only definition to maintain and the two can't drift apart. With the backend running, open **Swagger UI** at <http://localhost:8080/swagger-ui.html> to browse the endpoints and try them out. The raw definition is at <http://localhost:8080/v3/api-docs> (add `.yaml` for YAML), so you can import that URL into Postman or Insomnia.
 
-The annotations live where each part of the API is defined:
-
-| Where | Annotations | What they describe |
-| --- | --- | --- |
-| `config/OpenApiConfig` | `@OpenAPIDefinition`, `@Info`, `@Server`, `@Tag` | The title, version, calculation rules, the local server and the `Airports` tag. |
-| `controller/AirportController` | `@Tag`, `@Operation`, `@Parameter`, `@ApiResponse` | Each endpoint's summary, its parameters with examples, and its 200, 400 and 404 responses with problem-detail examples. |
-| `controller/ApiExceptionHandler` | `@ApiResponse`, `@ResponseStatus` | The 500 response. springdoc adds it to every endpoint, so it is written once. |
-| `model`, `model.response` | `@Schema` | Field descriptions, examples, patterns and required fields. Response models are `readOnly`, because the API only returns them. Shared wording is in `model/ApiSchemas`. |
 
 ## How it works
 
@@ -59,13 +51,13 @@ The request path follows the usual three layers, one package each: `controller` 
 
 ### Key decisions
 
-- **The data is read from `data/`, unmodified.** Maven packages `../data` onto the classpath at build time, so nothing is copied by hand and the app runs from any working directory. To read another export without rebuilding, set `turn-performance.events-location` or `turn-performance.slas-location` to a `file:` URL.
-- **The feed is treated as a stream, not a clean table.** `TurnEventSource` is an interface, so a remote stream could replace the JSON file. Assembly makes no assumptions about order or uniqueness:
+- **The data is read from `data/`.** Maven packages `../data` onto the classpath at build time, so nothing is copied by hand and the app runs from any working directory. To read another export without rebuilding, set `turn-performance.events-location` or `turn-performance.slas-location` to a `file:` URL.
+- `TurnEventSource` is an interface, so a remote stream could replace the JSON file. Assembly makes no assumptions about order or uniqueness:
   - Events are **de-duplicated by `eventId`**. The supplied file has 15 redelivered duplicates. Without this, nothing would break visibly, but repeated events could double-count.
   - Events are grouped by **airport and flight number**, then **replayed in time order**. Each arrival opens a turn and its departure closes it. A turn is therefore identified by the arrival that opened it, not by the calendar date of each event. This handles flight numbers being reused on later dates and keeps a turn that crosses midnight whole.
   - Each malformed event (unknown type, invalid state such as a `STARTED` arrival, a timestamp with an offset, a lowercase airport code) is **rejected on its own** rather than failing the whole load.
   - **Only complete turns count.** Total turn time needs both the arrival and the departure, so a turn missing either is excluded. An operation missing its STARTED or COMPLETED event, or completing before it starts, is left out of that turn's breakdown, but the turn itself is kept.
-  - Everything that was dropped is counted in an `IngestReport` and logged at startup, so data-quality problems are visible instead of silently changing the numbers. On the supplied file it reports 140 turns from 1,415 events, with 15 duplicates dropped.
+  - Everything that was dropped is counted in an `IngestReport`. On the supplied file it reports 140 turns from 1,415 events, with 15 duplicates dropped.
 - **Times stay airport-local.** `LocalDateTime` is used throughout, with no timezone conversion, because the contract says local time is authoritative. A turn belongs to the local date of its arrival.
 - **Calculations are exact and only the output is rounded.** Durations are measured in seconds, so `metSla` compares the exact duration with the target and a 40 min 30 s turn misses a 40-minute SLA. Minutes, averages and percentages are rounded to one decimal place (half up) only in the response.
 - **Empty ranges return zeros.** The network endpoint lists only airports with turns in the range. The airport endpoint returns zero counts and empty lists. `dailyPerformance` contains only days that have turns.
