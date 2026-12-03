@@ -39,7 +39,7 @@ npm run dev
 
 Open <http://localhost:5173>. It opens on 3–9 August 2026, the week the supplied data covers.
 
-**Explore the API:** Swagger UI is at <http://localhost:8080/swagger-ui.html>. The OpenAPI 3.1 definition is generated from the code and served at <http://localhost:8080/v3/api-docs>.
+**Explore the API:** Swagger UI is at <http://localhost:8080/swagger-ui.html>. The OpenAPI 3.1 definition is generated from the code and served at <http://localhost:8080/v3/api-docs>, with a copy in [backend/openapi.yaml](backend/openapi.yaml).
 
 **Check it's running:** <http://localhost:8080/actuator/health> reports `"status": "UP"` once the data has loaded.
 
@@ -56,7 +56,7 @@ npm run lint
 npm run build
 ```
 
-The backend has 42 tests. The supplied frontend tests assume demo mode, so run them without `.env.local`, or with `VITE_USE_MOCK_API=true`.
+The backend has 43 tests. The supplied frontend tests assume demo mode, so run them without `.env.local`, or with `VITE_USE_MOCK_API=true`.
 
 ## Architecture
 

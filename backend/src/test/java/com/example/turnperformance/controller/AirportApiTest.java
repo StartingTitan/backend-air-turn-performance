@@ -8,6 +8,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
@@ -144,6 +149,17 @@ class AirportApiTest {
                 .andExpect(jsonPath("$.paths['/api/airports/slas'].get.responses.length()").value(2))
                 .andExpect(jsonPath("$.components.schemas.TurnDetail.readOnly").value(true))
                 .andExpect(jsonPath("$.components.schemas.TurnOperation.properties.eventType.enum").value(hasSize(4)));
+    }
+
+    @Test
+    void keepsTheCommittedOpenApiFileInSyncWithTheCode() throws Exception {
+        String generated = mvc.perform(get("/v3/api-docs.yaml"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String committed = Files.readString(Path.of("openapi.yaml"));
+        assertThat(committed)
+                .as("backend/openapi.yaml is out of date. Regenerate it from /v3/api-docs.yaml (see backend/README.md)")
+                .isEqualTo(generated);
     }
 
     @Test

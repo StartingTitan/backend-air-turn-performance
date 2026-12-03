@@ -20,6 +20,12 @@ To run it with the dashboard, follow the [Quickstart](../README.md#quickstart) i
 
 The OpenAPI definition is generated from the code by springdoc, so the code is the only definition to maintain and the two can't drift apart. With the backend running, open **Swagger UI** at <http://localhost:8080/swagger-ui.html> to browse the endpoints and try them out. The raw definition is at <http://localhost:8080/v3/api-docs> (add `.yaml` for YAML), so you can import that URL into Postman or Insomnia.
 
+A copy is committed as [`openapi.yaml`](openapi.yaml), so the API can be read without running the backend. A test fails if the file and the code drift apart. After changing the API, regenerate it with the backend running:
+
+```bash
+curl http://localhost:8080/v3/api-docs.yaml -o openapi.yaml
+```
+
 
 ## How it works
 
@@ -78,7 +84,7 @@ The request path follows the usual three layers, one package each: `controller` 
 | `PerformanceServiceTest` | The SLA boundary (exactly on target meets it, seconds over misses it), rounding, inclusive date range edges, daily grouping by arrival date and empty ranges. |
 | `DataLoadingTest` | Missing, malformed and empty data files stop startup with a message naming the file. |
 | `ApiExceptionHandlerTest` | An unexpected error becomes a 500 problem detail that does not reveal the internal message. |
-| `AirportApiTest` | The full application against the supplied data: response shapes, figures checked independently against the raw file, 400 and 404 responses, CORS, that Swagger UI is served and the OpenAPI definition is generated from the annotations, and that the health check reports UP. |
+| `AirportApiTest` | The full application against the supplied data: response shapes, figures checked independently against the raw file, 400 and 404 responses, CORS, that Swagger UI is served, the OpenAPI definition is generated from the annotations and the committed `openapi.yaml` matches it, and that the health check reports UP. |
 
 ## How I used AI
 

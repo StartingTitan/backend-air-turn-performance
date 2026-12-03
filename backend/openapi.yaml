@@ -1,0 +1,478 @@
+openapi: 3.1.0
+info:
+  title: Aircraft Turn Performance API
+  description: |
+    Serves the aircraft-turn performance dashboard.
+
+    A **turn** runs from the aircraft's completed `aircraftArrival` to its completed `aircraftDeparture`. Between those milestones are four timed operations: unloading, cleaning, loading and departure preparation.
+
+    **Calculation rules**
+
+    - All dates and times are airport-local and carry no timezone or UTC offset.
+    - A turn belongs to the local calendar date of its arrival, even if it departs after midnight.
+    - `from` and `to` form an inclusive range of local dates.
+    - `metSla` is `true` when `totalTurnMinutes` is less than or equal to `slaTargetMinutes`. The comparison uses exact seconds.
+    - `averageTurnMinutes` is the arithmetic mean of the turns in the result. `slaCompliancePercentage` is `turnsMeetingSla / turnCount × 100`.
+
+    **Errors** are returned as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details.
+  version: 0.0.1
+  summary: "Turn performance against airport SLAs, calculated from aircraft-turn events."
+servers:
+- url: http://localhost:8080
+  description: Local development
+tags:
+- name: Airports
+  description: SLA definitions and turn performance by airport.
+paths:
+  /api/airports/{airportCode}/performance:
+    get:
+      tags:
+      - Airports
+      summary: Get one airport's performance and turns
+      description: "Returns the airport's summary fields and every complete turn in\
+        \ the range, ordered by arrival, with its operation durations."
+      operationId: getAirportPerformance
+      parameters:
+      - name: airportCode
+        in: path
+        description: A three-letter airport code with an SLA definition. Case-sensitive.
+        required: true
+        schema:
+          type: string
+          example: LGW
+          pattern: "^[A-Z]{3}$"
+      - name: from
+        in: query
+        description: "First local date of the range, inclusive."
+        required: true
+        schema:
+          type: string
+          format: date
+        example: 2026-08-03
+      - name: to
+        in: query
+        description: "Last local date of the range, inclusive. Must not be before\
+          \ `from`."
+        required: true
+        schema:
+          type: string
+          format: date
+        example: 2026-08-09
+      responses:
+        "500":
+          description: "An unexpected error. It is logged on the server, and the response\
+            \ gives no internal details."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                title: Internal server error
+                status: 500
+                detail: The request could not be completed. The error has been logged.
+        "200":
+          description: The airport's performance and its turns.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AirportPerformance"
+        "400":
+          description: "`from` or `to` is missing or is not a valid `YYYY-MM-DD` date,\
+            \ or `from` is after `to`."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                title: Invalid date range
+                status: 400
+                detail: from (2026-08-09) must not be after to (2026-08-03)
+        "404":
+          description: No SLA is defined for the airport.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                title: Unknown airport
+                status: 404
+                detail: No SLA is defined for airport 'XYZ'
+  /api/airports/slas:
+    get:
+      tags:
+      - Airports
+      summary: List airport SLAs
+      description: "Returns the SLA definition for each of the five airports, in definition\
+        \ order."
+      operationId: getAirportSlas
+      responses:
+        "500":
+          description: "An unexpected error. It is logged on the server, and the response\
+            \ gives no internal details."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                title: Internal server error
+                status: 500
+                detail: The request could not be completed. The error has been logged.
+        "200":
+          description: The SLA definitions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AirportSla"
+  /api/airports/performance:
+    get:
+      tags:
+      - Airports
+      summary: Compare performance across airports
+      description: "Returns one summary for each airport that has turns in the range,\
+        \ in SLA definition order. Airports with no turns in the range are left out."
+      operationId: getNetworkPerformance
+      parameters:
+      - name: from
+        in: query
+        description: "First local date of the range, inclusive."
+        required: true
+        schema:
+          type: string
+          format: date
+        example: 2026-08-03
+      - name: to
+        in: query
+        description: "Last local date of the range, inclusive. Must not be before\
+          \ `from`."
+        required: true
+        schema:
+          type: string
+          format: date
+        example: 2026-08-09
+      responses:
+        "500":
+          description: "An unexpected error. It is logged on the server, and the response\
+            \ gives no internal details."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                title: Internal server error
+                status: 500
+                detail: The request could not be completed. The error has been logged.
+        "200":
+          description: Performance for each airport with turns in the range.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkPerformance"
+        "400":
+          description: "`from` or `to` is missing or is not a valid `YYYY-MM-DD` date,\
+            \ or `from` is after `to`."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                title: Invalid date range
+                status: 400
+                detail: from (2026-08-09) must not be after to (2026-08-03)
+components:
+  schemas:
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+        properties:
+          type: object
+          additionalProperties: {}
+    AirportPerformance:
+      type: object
+      description: One airport's performance and every complete turn in the range.
+      properties:
+        airportCode:
+          type: string
+          example: LGW
+          pattern: "^[A-Z]{3}$"
+        from:
+          type: string
+          format: date
+          example: 2026-08-03
+        to:
+          type: string
+          format: date
+          example: 2026-08-09
+        turnCount:
+          type: integer
+          format: int32
+          example: 4
+          minimum: 0
+        averageTurnMinutes:
+          type: number
+          format: double
+          description: "Elapsed minutes, rounded half up to one decimal place."
+          example: 33.0
+          minimum: 0
+        turnsMeetingSla:
+          type: integer
+          format: int32
+          example: 4
+          minimum: 0
+        turnsMissingSla:
+          type: integer
+          format: int32
+          example: 0
+          minimum: 0
+        slaCompliancePercentage:
+          type: number
+          format: double
+          description: Rounded half up to one decimal place. `0` when there are no
+            turns.
+          example: 100.0
+          maximum: 100
+          minimum: 0
+        dailyPerformance:
+          type: array
+          description: In date order.
+          items:
+            $ref: "#/components/schemas/DailyPerformance"
+        turns:
+          type: array
+          description: "Every complete turn in the range, ordered by arrival."
+          items:
+            $ref: "#/components/schemas/TurnDetail"
+      readOnly: true
+      required:
+      - airportCode
+      - averageTurnMinutes
+      - dailyPerformance
+      - from
+      - slaCompliancePercentage
+      - to
+      - turnCount
+      - turns
+      - turnsMeetingSla
+      - turnsMissingSla
+    DailyPerformance:
+      type: object
+      description: Performance for one local date. Only dates with turns are listed.
+      properties:
+        date:
+          type: string
+          format: date
+          example: 2026-08-03
+        turnCount:
+          type: integer
+          format: int32
+          example: 4
+          minimum: 1
+        averageTurnMinutes:
+          type: number
+          format: double
+          description: "Elapsed minutes, rounded half up to one decimal place."
+          example: 33.0
+          minimum: 0
+        slaCompliancePercentage:
+          type: number
+          format: double
+          description: Rounded half up to one decimal place. `0` when there are no
+            turns.
+          example: 100.0
+          maximum: 100
+          minimum: 0
+      readOnly: true
+      required:
+      - averageTurnMinutes
+      - date
+      - slaCompliancePercentage
+      - turnCount
+    TurnDetail:
+      type: object
+      description: "One complete turn, from arrival to departure."
+      properties:
+        flightNumber:
+          type: string
+          description: "Unique within a local date, but reused on other dates."
+          example: EZY8101
+        arrivalDateTime:
+          type: string
+          description: Airport-local date and time without a timezone or offset.
+          example: 2026-08-03T06:02:00
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+        departureDateTime:
+          type: string
+          description: Airport-local date and time without a timezone or offset.
+          example: 2026-08-03T06:33:00
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+        totalTurnMinutes:
+          type: number
+          format: double
+          description: "Elapsed minutes, rounded half up to one decimal place."
+          example: 31.0
+          minimum: 0
+        slaTargetMinutes:
+          type: integer
+          format: int32
+          example: 40
+          minimum: 1
+        metSla:
+          type: boolean
+          description: '`true` when the exact turn time is less than or equal to the
+            target.'
+          example: true
+        operations:
+          type: array
+          description: "In lifecycle order. An operation is left out when the feed\
+            \ lacks its STARTED or COMPLETED event, or when it completes before it\
+            \ starts."
+          items:
+            $ref: "#/components/schemas/TurnOperation"
+      readOnly: true
+      required:
+      - arrivalDateTime
+      - departureDateTime
+      - flightNumber
+      - metSla
+      - operations
+      - slaTargetMinutes
+      - totalTurnMinutes
+    TurnOperation:
+      type: object
+      description: One timed operation within a turn.
+      properties:
+        eventType:
+          type: string
+          enum:
+          - aircraftUnloading
+          - aircraftCleaning
+          - aircraftLoading
+          - departurePreparation
+          example: aircraftUnloading
+        startedAt:
+          type: string
+          description: Airport-local date and time without a timezone or offset.
+          example: 2026-08-03T06:04:00
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+        completedAt:
+          type: string
+          description: Airport-local date and time without a timezone or offset.
+          example: 2026-08-03T06:10:00
+          pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+        durationMinutes:
+          type: number
+          format: double
+          description: "Elapsed minutes, rounded half up to one decimal place."
+          example: 6.0
+          minimum: 0
+      readOnly: true
+      required:
+      - completedAt
+      - durationMinutes
+      - eventType
+      - startedAt
+    AirportSla:
+      type: object
+      description: The turn-time SLA for one airport.
+      properties:
+        airportCode:
+          type: string
+          example: LGW
+          pattern: "^[A-Z]{3}$"
+        targetTurnMinutes:
+          type: integer
+          format: int32
+          description: The maximum total turn time that meets the SLA.
+          example: 40
+          minimum: 1
+      readOnly: true
+      required:
+      - airportCode
+      - targetTurnMinutes
+    AirportSummary:
+      type: object
+      description: One airport's performance in the range.
+      properties:
+        airportCode:
+          type: string
+          example: LGW
+          pattern: "^[A-Z]{3}$"
+        turnCount:
+          type: integer
+          format: int32
+          example: 4
+          minimum: 0
+        averageTurnMinutes:
+          type: number
+          format: double
+          description: "Elapsed minutes, rounded half up to one decimal place."
+          example: 33.0
+          minimum: 0
+        turnsMeetingSla:
+          type: integer
+          format: int32
+          example: 4
+          minimum: 0
+        turnsMissingSla:
+          type: integer
+          format: int32
+          example: 0
+          minimum: 0
+        slaCompliancePercentage:
+          type: number
+          format: double
+          description: Rounded half up to one decimal place. `0` when there are no
+            turns.
+          example: 100.0
+          maximum: 100
+          minimum: 0
+        dailyPerformance:
+          type: array
+          description: In date order.
+          items:
+            $ref: "#/components/schemas/DailyPerformance"
+      readOnly: true
+      required:
+      - airportCode
+      - averageTurnMinutes
+      - dailyPerformance
+      - slaCompliancePercentage
+      - turnCount
+      - turnsMeetingSla
+      - turnsMissingSla
+    NetworkPerformance:
+      type: object
+      description: Performance for each airport with turns in the range.
+      properties:
+        from:
+          type: string
+          format: date
+          example: 2026-08-03
+        to:
+          type: string
+          format: date
+          example: 2026-08-09
+        airports:
+          type: array
+          description: In SLA definition order. Airports without turns are left out.
+          items:
+            $ref: "#/components/schemas/AirportSummary"
+      readOnly: true
+      required:
+      - airports
+      - from
+      - to
