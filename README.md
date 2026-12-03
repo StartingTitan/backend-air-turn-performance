@@ -153,12 +153,13 @@ These are the choices that most affect the numbers. [backend/README.md](backend/
 
 ## What I'd improve with more time
 
-- **Ingest a real stream.** Replace the startup load with incremental assembly from a message stream, such as Kafka. Store open turns and seen event IDs, so de-duplication and late events survive a restart.
-- **Make data quality visible to users.** The ingest report (duplicates, rejected events, incomplete turns) is only logged today. An endpoint or metrics would let operations see how much data was excluded and why.
-- **Check responses against the OpenAPI definition.** Validate every API test response against the generated definition, so its documented patterns, enums and required fields are proven by tests, not just declared.
+- **Implement Security.** Require sign-in with Spring Security, validating tokens from easyJet's identity provider (OAuth2/JWT). Add rate limiting, serve over HTTPS only, and in production turn off Swagger UI and `/v3/api-docs` and restrict CORS to the dashboard's origin.
+- **Add Monitoring.** Add Prometheus (request counts, latency, error rates) and use structured JSON logs so problems can be traced.
+- **Add Caching.** Cache performance results by airport and date range, since the same week is requested repeatedly and the data only changes when new events arrive.
+- **Implement LLM.** Implement a feature where backend works out the figures as it does now, then an LLM only describes them. For example: "LTN missed its SLA on 54% of turns; cleaning ran longest on 6 August." The model never does the maths, so the numbers stay correct.
+- **Use Kafka streams.** Replace the startup load with incremental assembly from a Kafka message stream. Store open turns and seen event IDs, so de-duplication and late events survive a restart.
 - **Add continuous integration.** Run the backend and frontend checks on Linux, macOS and Windows for every push.
 - **Start everything with one command.** Add a Docker Compose file, or serve the built dashboard from the backend, so it runs from a single command on a single origin.
-- **Pre-aggregate if the data grows.** Each request scans the in-memory turns. That's fine for 140 turns. For millions, daily totals per airport would be stored as events arrive.
 - **Add a production profile.** Turn off Swagger UI and springdoc's generated `/v3/api-docs`, and restrict CORS to the deployed dashboard's origin.
 
 ## How I used AI
